@@ -116,23 +116,36 @@ describe('Complaints End-to-End Workflow & Authorization API', () => {
   });
 
   test('Student cannot access another student complaint or update complaint status', async () => {
-    // Priya owns seeded CC-2026-0001; Aarav should NOT see it in list or by ID
+    // Priya submits her own complaint; Aarav should NOT see it in list or by ID
+    const priyaCreateRes = await request(app)
+      .post('/api/complaints')
+      .set('Authorization', `Bearer ${priyaToken}`)
+      .send({
+        title: 'ECE lab projector bulb dim and flickering',
+        category: 'Laboratory',
+        location: 'ECE Lab 1',
+        description: 'Projector display in ECE Lab 1 flickers intermittently.',
+        urgency: 'MEDIUM',
+      });
+    expect(priyaCreateRes.status).toBe(201);
+    const priyaComplaintId = priyaCreateRes.body.data.complaint.complaint_id;
+
     const aaravListRes = await request(app)
       .get('/api/complaints')
       .set('Authorization', `Bearer ${aaravToken}`);
     expect(aaravListRes.status).toBe(200);
     expect(
-      aaravListRes.body.data.complaints.some((c) => c.complaint_id === 'CC-2026-0001')
+      aaravListRes.body.data.complaints.some((c) => c.complaint_id === priyaComplaintId)
     ).toBe(false);
 
     const aaravDetailRes = await request(app)
-      .get('/api/complaints/CC-2026-0001')
+      .get(`/api/complaints/${priyaComplaintId}`)
       .set('Authorization', `Bearer ${aaravToken}`);
     expect(aaravDetailRes.status).toBe(403);
 
     // Student cannot update status
     const priyaUpdateRes = await request(app)
-      .patch('/api/complaints/CC-2026-0001/status')
+      .patch(`/api/complaints/${priyaComplaintId}/status`)
       .set('Authorization', `Bearer ${priyaToken}`)
       .send({ status: STATUSES.RESOLVED });
     expect(priyaUpdateRes.status).toBe(403);
@@ -177,16 +190,29 @@ describe('Complaints End-to-End Workflow & Authorization API', () => {
       });
     expect(invalidPayload.status).toBe(400);
 
+    const createPendingRes = await request(app)
+      .post('/api/complaints')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        title: 'Main gate street light not turning on',
+        category: 'Electricity',
+        location: 'Campus Main Gate',
+        description: 'Street light pole near main gate remains off at night.',
+        urgency: 'HIGH',
+      });
+    expect(createPendingRes.status).toBe(201);
+    const pendingId = createPendingRes.body.data.complaint.complaint_id;
+
     // Technician Head cannot jump directly from PENDING -> RESOLVED
     const skipStep = await request(app)
-      .patch('/api/complaints/CC-2026-0001/status')
+      .patch(`/api/complaints/${pendingId}/status`)
       .set('Authorization', `Bearer ${techToken}`)
       .send({ status: STATUSES.RESOLVED });
     expect(skipStep.status).toBe(400);
 
-    // Vice Principal marks CC-2026-0001 resolved
+    // Vice Principal marks complaint resolved
     const vpResolve = await request(app)
-      .patch('/api/complaints/CC-2026-0001/status')
+      .patch(`/api/complaints/${pendingId}/status`)
       .set('Authorization', `Bearer ${vpToken}`)
       .send({
         status: STATUSES.RESOLVED,
@@ -197,7 +223,7 @@ describe('Complaints End-to-End Workflow & Authorization API', () => {
 
     // Cannot revert RESOLVED -> PENDING
     const revertRes = await request(app)
-      .patch('/api/complaints/CC-2026-0001/status')
+      .patch(`/api/complaints/${pendingId}/status`)
       .set('Authorization', `Bearer ${vpToken}`)
       .send({ status: STATUSES.PENDING });
     expect(revertRes.status).toBe(400);

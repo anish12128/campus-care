@@ -25,14 +25,21 @@ describe('Dashboard Statistics API', () => {
     const aaravToken = await loginAs('aarav.student@campuscare.edu', ROLES.STUDENT);
     const vpToken = await loginAs('vice.principal@campuscare.edu', ROLES.VICE_PRINCIPAL);
 
-    // Seed has 1 HIGH PENDING complaint belonging to Priya. Aarav has 0 initially.
-    const aaravInitial = await request(app)
+    const aaravInitialRes = await request(app)
       .get('/api/stats/dashboard')
       .set('Authorization', `Bearer ${aaravToken}`);
-    expect(aaravInitial.status).toBe(200);
-    expect(aaravInitial.body.data.stats.total).toBe(0);
+    expect(aaravInitialRes.status).toBe(200);
 
-    // Aarav submits 1 complaint
+    const vpInitialRes = await request(app)
+      .get('/api/stats/dashboard')
+      .set('Authorization', `Bearer ${vpToken}`);
+    expect(vpInitialRes.status).toBe(200);
+
+    const aaravBase = aaravInitialRes.body.data.stats;
+    const vpBase = vpInitialRes.body.data.stats;
+    expect(aaravBase.total).toBeLessThan(vpBase.total);
+
+    // Aarav submits 1 HIGH urgency complaint
     const createRes = await request(app)
       .post('/api/complaints')
       .set('Authorization', `Bearer ${aaravToken}`)
@@ -43,33 +50,45 @@ describe('Dashboard Statistics API', () => {
         description: 'HDMI port on podium does not transmit video signal.',
         urgency: 'HIGH',
       });
+    expect(createRes.status).toBe(201);
     const createdId = createRes.body.data.complaint.complaint_id;
 
+    const aaravAfterSubmit = await request(app)
+      .get('/api/stats/dashboard')
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(aaravAfterSubmit.body.data.stats).toMatchObject({
+      total: aaravBase.total + 1,
+      pending: aaravBase.pending + 1,
+      in_progress: aaravBase.in_progress,
+      resolved: aaravBase.resolved,
+    });
+
     // Resolve it via VP
-    await request(app)
+    const resolveRes = await request(app)
       .patch(`/api/complaints/${createdId}/status`)
       .set('Authorization', `Bearer ${vpToken}`)
       .send({ status: STATUSES.RESOLVED });
+    expect(resolveRes.status).toBe(200);
 
     const aaravStats = await request(app)
       .get('/api/stats/dashboard')
       .set('Authorization', `Bearer ${aaravToken}`);
     expect(aaravStats.body.data.stats).toMatchObject({
-      total: 1,
-      pending: 0,
-      in_progress: 0,
-      resolved: 1,
+      total: aaravBase.total + 1,
+      pending: aaravBase.pending,
+      in_progress: aaravBase.in_progress,
+      resolved: aaravBase.resolved + 1,
     });
 
     const vpStats = await request(app)
       .get('/api/stats/dashboard')
       .set('Authorization', `Bearer ${vpToken}`);
     expect(vpStats.body.data.stats).toMatchObject({
-      total: 2,
-      pending: 1,
-      in_progress: 0,
-      resolved: 1,
-      high_urgency: 2,
+      total: vpBase.total + 1,
+      pending: vpBase.pending,
+      in_progress: vpBase.in_progress,
+      resolved: vpBase.resolved + 1,
+      high_urgency: vpBase.high_urgency + 1,
     });
   });
 });
